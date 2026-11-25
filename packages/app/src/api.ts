@@ -34,7 +34,7 @@ export type AppStatus = {
   versions: { app: string; tauri: string; webview: string }
   /** A debug build, which keeps its own preferences, cache and log. */
   development: boolean
-  limits: { maxFileSize: number; maxFileSizeLabel: string; maxPixels: number }
+  limits: { maxFileSize: number; maxFileSizeLabel: string; maxPixels: number; minSide: number }
   cpu: { count: number }
   preferences: Preferences
   cache: { dir: string; images: number; bytes: number; collectionsReadAt: number | null }

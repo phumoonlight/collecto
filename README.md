@@ -46,7 +46,8 @@ The thumbnail is the one lossy step: the shorter side scaled to 360px, inside a 
 (the cap wins for panoramas and tall strips; small images are not enlarged), in the image's own
 format; a JPEG thumbnail is encoded by mozjpeg (quality 85, trellis, progressive). An animated
 image (a GIF with two or more frames, an APNG, an animated WebP) gets no thumbnail: the row's
-`animated` flag makes the website and the app draw the stored file, moving, in every grid. Limits are 50MB and 100MP per file.
+`animated` flag makes the website and the app draw the stored file, moving, in every grid. Limits are 50MB and 100MP per file, and at least
+360px on each side (as displayed, after EXIF rotation).
 
 ## Setup
 

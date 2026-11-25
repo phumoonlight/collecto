@@ -33,8 +33,9 @@ use crate::jpeg;
 
 pub const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 100_000_000;
-/// Both sides of a thumbnail reach this when the source has the pixels and the caps allow.
-/// It is the website's tallest row (`src/components/image-rows.tsx`), so a tile never upscales.
+/// The smallest an upload's sides may be (`check_limits`), and so the shorter side of every
+/// thumbnail unless the 1024×768 cap shrinks it. It is the website's tallest row
+/// (`src/components/image-rows.tsx`), so a tile never upscales.
 pub const THUMB_MIN_SIDE: u32 = 360;
 pub const THUMB_MAX_WIDTH: u32 = 1024;
 pub const THUMB_MAX_HEIGHT: u32 = 768;
@@ -192,9 +193,19 @@ fn gif_frames_at_least_two(bytes: &[u8]) -> bool {
 
 /// The ceilings: 50MB, 100MP. A sane thing to refuse rather than anything forcing it — and
 /// the pixel count is a memory bound, an RGBA decode of 100MP being ~400MB.
+///
+/// The floor: both sides at least `THUMB_MIN_SIDE`, as drawn (orientation applied). Below
+/// it the thumbnail could not reach 360 and the website's rows would upscale it. Checked
+/// when a file is staged and again at upload, both through here.
 pub fn check_limits(size: u64, header: &Header) -> Result<(), String> {
     if size > MAX_FILE_SIZE {
         return Err(format!("Too large (max {}MB)", MAX_FILE_SIZE / 1024 / 1024));
+    }
+    if header.width < THUMB_MIN_SIDE || header.height < THUMB_MIN_SIDE {
+        return Err(format!(
+            "Too small: {}×{} (min {THUMB_MIN_SIDE}px on each side)",
+            header.width, header.height
+        ));
     }
     if header.width as u64 * header.height as u64 > MAX_PIXELS {
         return Err(format!("Too many pixels (max {}MP)", MAX_PIXELS / 1_000_000));
@@ -403,7 +414,8 @@ pub fn fit_within(width: u32, height: u32, max_width: u32, max_height: u32) -> (
 /// both sides are at least that), then the whole is shrunk further if it passes
 /// `THUMB_MAX_WIDTH`×`THUMB_MAX_HEIGHT`: the caps win, so a panorama wider than 1024:360
 /// comes out under 360 tall, and a strip taller than 768:360 under 360 wide. Never enlarged
-/// — an upscaled thumbnail is only more bytes of the same picture.
+/// — an upscaled thumbnail is only more bytes of the same picture. Uploads under 360 on a
+/// side are refused (`check_limits`); posts from before app 0.5.0 may still be smaller.
 pub fn thumb_size(width: u32, height: u32) -> (u32, u32) {
     let (w, h) = (width.max(1) as f64, height.max(1) as f64);
     let scale = (THUMB_MIN_SIDE as f64 / w.min(h))
@@ -653,6 +665,16 @@ mod tests {
         assert_eq!(fit_within(100, 50, 768, 384), (100, 50));
         assert_eq!(fit_within(4000, 1000, 768, 384), (768, 192));
         assert_eq!(fit_within(1000, 4000, 768, 384), (96, 384));
+    }
+
+    #[test]
+    fn uploads_need_360_on_each_side() {
+        let header = |width, height| Header { kind: Kind::Jpeg, width, height, orientation: Orientation::NoTransforms, animated: false };
+        assert!(check_limits(1000, &header(360, 360)).is_ok());
+        assert!(check_limits(1000, &header(4000, 360)).is_ok());
+        assert_eq!(check_limits(1000, &header(359, 1000)).unwrap_err(), "Too small: 359×1000 (min 360px on each side)");
+        assert!(check_limits(1000, &header(1000, 359)).is_err());
+        assert!(check_limits(1000, &header(100, 50)).is_err());
     }
 
     #[test]

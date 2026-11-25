@@ -14,7 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::activity::{self, LogEntry};
 use crate::cache;
 use crate::collections;
-use crate::compress::{MAX_FILE_SIZE, MAX_PIXELS};
+use crate::compress::{MAX_FILE_SIZE, MAX_PIXELS, THUMB_MIN_SIDE};
 use crate::config::{config, database_host};
 use crate::data::{Collection, PostPage};
 use crate::image_cache;
@@ -66,6 +66,7 @@ pub fn app_status(app: AppHandle) -> AppStatus {
             "maxFileSize": MAX_FILE_SIZE,
             "maxFileSizeLabel": format!("{}MB", MAX_FILE_SIZE / 1024 / 1024),
             "maxPixels": MAX_PIXELS,
+            "minSide": THUMB_MIN_SIDE,
         }),
         cpu: json!({ "count": cpu_count() }),
         preferences: prefs::load(),
