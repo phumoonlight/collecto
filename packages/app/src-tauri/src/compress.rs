@@ -17,7 +17,8 @@
 //! byte-for-byte. The worst case is the file you gave it.
 //!
 //! The thumbnail is the one lossy step, since a thumbnail is a smaller picture by
-//! definition: 360px tall (width capped at 720), in the original's format. **An animated
+//! definition: the shorter side brought to 360px, the box capped at 1024×768
+//! (`thumb_size`), in the original's format. **An animated
 //! image has none** (`Header::animated`): a still cut from it would stop it moving, so every
 //! grid draws the stored file as it is.
 
@@ -32,8 +33,11 @@ use crate::jpeg;
 
 pub const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 100_000_000;
-pub const THUMB_HEIGHT: u32 = 360;
-pub const THUMB_MAX_WIDTH: u32 = 720;
+/// Both sides of a thumbnail reach this when the source has the pixels and the caps allow.
+/// It is the website's tallest row (`src/components/image-rows.tsx`), so a tile never upscales.
+pub const THUMB_MIN_SIDE: u32 = 360;
+pub const THUMB_MAX_WIDTH: u32 = 1024;
+pub const THUMB_MAX_HEIGHT: u32 = 768;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -395,6 +399,20 @@ pub fn fit_within(width: u32, height: u32, max_width: u32, max_height: u32) -> (
     )
 }
 
+/// A thumbnail's size, the ratio kept. The shorter side is brought to `THUMB_MIN_SIDE` (so
+/// both sides are at least that), then the whole is shrunk further if it passes
+/// `THUMB_MAX_WIDTH`×`THUMB_MAX_HEIGHT`: the caps win, so a panorama wider than 1024:360
+/// comes out under 360 tall, and a strip taller than 768:360 under 360 wide. Never enlarged
+/// — an upscaled thumbnail is only more bytes of the same picture.
+pub fn thumb_size(width: u32, height: u32) -> (u32, u32) {
+    let (w, h) = (width.max(1) as f64, height.max(1) as f64);
+    let scale = (THUMB_MIN_SIDE as f64 / w.min(h))
+        .min(THUMB_MAX_WIDTH as f64 / w)
+        .min(THUMB_MAX_HEIGHT as f64 / h)
+        .min(1.0);
+    (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1))
+}
+
 /// Lanczos3, alpha premultiplied while it filters. `crop` is where the box is cut from when
 /// the shapes differ — `(0.5, 0.5)` the centre, `(0.5, 0.0)` the top — and `None` stretches,
 /// which callers only use with a box of the image's own ratio.
@@ -421,7 +439,7 @@ pub fn encode_webp(image: &DynamicImage, quality: f32) -> Result<Vec<u8>, String
 /// A thumbnail in the original's own format.
 pub fn thumbnail(bytes: &[u8], kind: Kind) -> Result<Vec<u8>, String> {
     let image = normalize(decode(bytes).map_err(|e| format!("Could not decode the image: {e}"))?);
-    let (width, height) = fit_within(image.width(), image.height(), THUMB_MAX_WIDTH, THUMB_HEIGHT);
+    let (width, height) = thumb_size(image.width(), image.height());
     let small = resize(&image, width, height, None)?;
 
     let mut out = Vec::new();
@@ -577,6 +595,7 @@ mod tests {
         let thumb = thumbnail(&jpeg, Kind::Jpeg).unwrap();
         assert_eq!(Kind::detect(&thumb), Some(Kind::Jpeg));
         let header = read_header(&thumb).unwrap();
+        // 2:1, so the short side sets it.
         assert_eq!((header.width, header.height), (720, 360));
 
         let mut gif = Vec::new();
@@ -634,5 +653,23 @@ mod tests {
         assert_eq!(fit_within(100, 50, 768, 384), (100, 50));
         assert_eq!(fit_within(4000, 1000, 768, 384), (768, 192));
         assert_eq!(fit_within(1000, 4000, 768, 384), (96, 384));
+    }
+
+    #[test]
+    fn thumb_size_has_a_floor_and_a_cap() {
+        // The shorter side lands on 360.
+        assert_eq!(thumb_size(2000, 1000), (720, 360));
+        assert_eq!(thumb_size(1080, 1920), (360, 640));
+        assert_eq!(thumb_size(4000, 4000), (360, 360));
+        // Exactly at the caps.
+        assert_eq!(thumb_size(2048, 720), (1024, 360));
+        assert_eq!(thumb_size(720, 1536), (360, 768));
+        // Past them the caps win over the floor.
+        assert_eq!(thumb_size(3000, 1000), (1024, 341));
+        assert_eq!(thumb_size(1000, 3000), (256, 768));
+        // Small images are kept, not enlarged.
+        assert_eq!(thumb_size(200, 100), (200, 100));
+        assert_eq!(thumb_size(500, 300), (500, 300));
+        assert_eq!(thumb_size(1, 10000), (1, 768));
     }
 }

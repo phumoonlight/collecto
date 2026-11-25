@@ -24,6 +24,16 @@ export function imageUrl(base: string, path: string): string {
   return `${base}/${path}`
 }
 
-/** Thumbnails are bounded to 720×360 — the grid lays a panorama out at most 2:1. */
+/**
+ * A thumbnail's shorter side is 360px when the upload has that many, inside a 1024×768 cap
+ * (`thumb_size` in `src-tauri/src/compress.rs`). `THUMB_MAX_HEIGHT` is the tallest a grid
+ * row is drawn — the height every thumbnail up to 2:1 is guaranteed to have, not the
+ * thumbnail's own height bound (which is 768).
+ *
+ * The 2:1 cap is the tile's shape, not the thumbnail's: a thumbnail keeps the post's ratio.
+ * Posts uploaded before app 0.4.0 have thumbnails bounded to 720×360, so a wider post's
+ * thumb is under 360 tall; laying it out wider than 2:1 would upscale it. New thumbnails are
+ * ≥360 tall up to 1024:360, so raise this only once the old ones are regenerated.
+ */
 export const THUMB_MAX_HEIGHT = 360
 export const THUMB_MAX_RATIO = 2

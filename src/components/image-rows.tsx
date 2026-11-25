@@ -19,14 +19,16 @@ import type { CSSProperties } from 'react'
  */
 export const ROW = 'flex flex-wrap gap-1 [--row-h:15rem] sm:[--row-h:17.5rem] lg:[--row-h:18.75rem]'
 const MIN_ROW = 0.75
-// 1.2 × 18.75rem is 360px on desktop — exactly THUMB_MAX_HEIGHT, so a row never upscales
-// past the pixels the thumbnail actually has. The two are one decision: raising either
-// without the other either blurs the grid or stores bytes nobody sees.
+// 1.2 × 18.75rem is 360px on desktop — exactly THUMB_MAX_HEIGHT, the shorter side every
+// thumbnail gets (`thumb_size` in `src-tauri/src/compress.rs`), so a row never upscales past
+// the pixels the thumbnail actually has. The two are one decision: raising either without
+// the other either blurs the grid or stores bytes nobody sees.
 const MAX_ROW = 1.2
 
-/** Thumbnails are bounded to 720×360 (`src-tauri/src/compress.rs`), so a panorama's
-    thumb is at most 2:1 however wide the post is. Laying it out at the post's ratio
-    would reserve width the image can't fill. */
+/** The tile is at most 2:1, though the thumbnail keeps the post's ratio. Old thumbnails
+    (before app 0.4.0) are at most 720 wide, so a wider post's thumb is under 360 tall:
+    a 2:1 tile is the widest box it fills without upscaling, and `object-contain`
+    letterboxes the rest. See `THUMB_MAX_RATIO` in `@common/storage`. */
 const MAX_RATIO = 2
 
 /** One tile's share of its row. The band, the cap and `MAX_RATIO` are one decision tied to

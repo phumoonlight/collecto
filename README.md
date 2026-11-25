@@ -42,7 +42,8 @@ Every rewrite is decoded and **compared with the original pixel for pixel**; it 
 if the pixels match and the file is smaller, so the worst case is the file you uploaded. JPEG
 EXIF is kept only when it carries an orientation; ICC profiles are always kept.
 
-The thumbnail is the one lossy step: 360px tall (width capped at 720), in the image's own
+The thumbnail is the one lossy step: the shorter side scaled to 360px, inside a 1024×768 cap
+(the cap wins for panoramas and tall strips; small images are not enlarged), in the image's own
 format; a JPEG thumbnail is encoded by mozjpeg (quality 85, trellis, progressive). An animated
 image (a GIF with two or more frames, an APNG, an animated WebP) gets no thumbnail: the row's
 `animated` flag makes the website and the app draw the stored file, moving, in every grid. Limits are 50MB and 100MP per file.

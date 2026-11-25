@@ -100,7 +100,8 @@ their original format (jpg/png/gif/webp; AVIF is not accepted). The stored image
 *lossless* rewrite — mozjpeg coefficient transcode (libjpeg errors become Rust panics caught by
 `catch_unwind`), oxipng, or max-effort lossless WebP — decoded and compared pixel-for-pixel with
 the upload, kept only if identical and smaller; otherwise the upload is stored byte-for-byte.
-GIF and lossy/animated WebP are stored as uploaded. Thumbnails (360px tall, ≤720 wide) are the
+GIF and lossy/animated WebP are stored as uploaded. Thumbnails (`compress::thumb_size`: shorter side 360px, capped at 1024×768, never enlarged;
+720×360-bounded before app 0.4.0, which is why the website's tiles stay ≤2:1) are the
 only lossy step, in the same format (JPEG through mozjpeg's encoder, `jpeg::encode_rgb`).
 **Animated images get no thumbnail**: `compress::is_animated` reads the container (≥2 GIF
 frames, APNG `acTL`, WebP VP8X flag) into `collection_posts.animated` (`0002_animated.sql`, which
