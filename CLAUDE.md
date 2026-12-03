@@ -31,6 +31,7 @@ npm run app:dev          # Tauri window with hot reload (Vite on :1420)
 npm run app:build        # release build; the NSIS installer is moved to release/ (needs no env)
 npm run typecheck -w app # the app window's TS (separate tsconfig; excluded from root tsc)
 npm run app:test         # all Rust tests
+npm run app:clean        # delete the Rust build output (target/ grows to many GB)
 
 cargo test --manifest-path packages/app/src-tauri/Cargo.toml <name>   # one Rust test, e.g. jpeg_is_rewritten
 cargo clippy --manifest-path packages/app/src-tauri/Cargo.toml
