@@ -1,6 +1,6 @@
 [package]
 name = "collecto-app"
-version = "0.5.0"
+version = "0.5.1"
 description = "Collecto's manager: collections, uploads with lossless compression, caching and logs"
 edition = "2021"
 publish = false
@@ -46,9 +46,15 @@ aes-gcm = "0.11"
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 unicode-normalization = "0.1"
 
+[profile.dev]
+# Full debug info made target/ grow past 20 GB; line tables still give readable backtraces.
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 # Image codecs are unusably slow unoptimized, even in a dev build.
 opt-level = 3
+# Nobody steps through third-party crates; their debug info was most of target/debug.
+debug = false
 
 [profile.release]
 codegen-units = 1
