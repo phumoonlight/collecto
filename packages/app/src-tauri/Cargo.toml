@@ -1,6 +1,6 @@
 [package]
 name = "collecto-app"
-version = "0.6.0"
+version = "0.6.1"
 description = "Collecto's manager: collections, uploads with lossless compression, caching and logs"
 edition = "2021"
 publish = false

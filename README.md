@@ -42,7 +42,7 @@ Every rewrite is decoded and **compared with the original pixel for pixel**; it 
 if the pixels match and the file is smaller, so the worst case is the file you uploaded. JPEG
 EXIF is kept only when it carries an orientation; ICC profiles are always kept.
 
-**Smart lossy** is an opt-in checkbox beside Upload (remembered on the machine). It re-encodes
+**Smart lossy** is an opt-in checkbox beside Upload, off whenever the app opens. It re-encodes
 in the same format — mozjpeg JPEG (the source's chroma layout and RGB/grey ICC profile kept,
 EXIF orientation drawn into the pixels), lossy WebP (sharp YUV), or a 256-colour dithered PNG —
 and scores each candidate against the upload with SSIM (8×8 windows on Y, Cb, Cr, alpha). For

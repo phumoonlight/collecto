@@ -101,8 +101,8 @@ their original format (jpg/png/gif/webp; AVIF is not accepted). The stored image
 *lossless* rewrite — mozjpeg coefficient transcode (libjpeg errors become Rust panics caught by
 `catch_unwind`), oxipng, or max-effort lossless WebP — decoded and compared pixel-for-pixel with
 the upload, kept only if identical and smaller; otherwise the upload is stored byte-for-byte.
-**Smart lossy** (app 0.6.0, `lossy.rs`, a per-batch checkbox sent as `smartLossy`, remembered in
-the window's localStorage) runs beside that: same format, quality binary-searched (JPEG/WebP
+**Smart lossy** (app 0.6.0, `lossy.rs`, a checkbox beside Upload sent as `smartLossy`, off by default
+and never remembered) runs beside that: same format, quality binary-searched (JPEG/WebP
 60–95) or a dithered 256-colour PNG, each candidate scored by SSIM against the upload as drawn
 (`MEAN_MIN` 0.985 weighted Y/Cb/Cr/alpha, `LOW_MIN` 0.90 on luma's worst 1%), and stored only
 if ≥ `LOSSY_GAIN` (10%) smaller than the lossless result. JPEG keeps the source's chroma

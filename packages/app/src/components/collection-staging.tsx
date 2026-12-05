@@ -10,25 +10,6 @@ const ROW_LABEL = 'w-28 shrink-0'
 /** What happened to one file once Upload was pressed. */
 type Landed = { name: string; ok: boolean; message: string }
 
-const SMART_LOSSY_KEY = 'collecto.smartLossy'
-
-/** The last batch's choice, remembered on this machine; storage may be unavailable. */
-function readSmartLossy(): boolean {
-  try {
-    return localStorage.getItem(SMART_LOSSY_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeSmartLossy(on: boolean) {
-  try {
-    localStorage.setItem(SMART_LOSSY_KEY, on ? '1' : '0')
-  } catch {
-    // Only a convenience: the box still works, it just won't be remembered.
-  }
-}
-
 /** Every http(s) link in what was pasted, one per line or separated by spaces. */
 function linksIn(text: string): string[] {
   return [...new Set(text.split(/\s+/).filter((part) => /^https?:\/\/\S+$/i.test(part)))]
@@ -49,11 +30,9 @@ export function useStaging(collectionId: string, onUploaded: () => void) {
   const [landed, setLanded] = useState<Landed[]>([])
   const [source, setSource] = useState('')
   const [working, setWorking] = useState<string | null>(null)
-  const [smartLossy, setSmartLossyState] = useState(readSmartLossy)
-  const setSmartLossy = useCallback((on: boolean) => {
-    setSmartLossyState(on)
-    writeSmartLossy(on)
-  }, [])
+  // Lossless is the default and is never remembered: smart lossy is ticked for the batch that
+  // wants it, and the app opens unticked again.
+  const [smartLossy, setSmartLossy] = useState(false)
 
   /** Sorts what a picker, a drop or a link produced into "can be uploaded" and "why not" —
    *  a duplicate names the shelf it is already on. */
