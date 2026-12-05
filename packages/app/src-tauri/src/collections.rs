@@ -111,11 +111,12 @@ async fn ours_to_remove(db: &sqlx::PgPool, md5: &str) -> bool {
     }
 }
 
-/// One file onto one shelf: inspect, refuse a duplicate, compress losslessly, make the
+/// One file onto one shelf: inspect, refuse a duplicate, compress (losslessly, or smart lossy
+/// when the batch asked — `compress::optimize`), make the
 /// thumbnail (none for an animated image), store them, insert the row — and take back
 /// whatever landed if a later step fails. The bytes are read here, never sent across the bridge.
-pub async fn upload(collection_id: String, path: String, source_url: String) -> Value {
-    let detail = json!({ "collectionId": collection_id, "path": path, "sourceUrl": source_url });
+pub async fn upload(collection_id: String, path: String, source_url: String, smart_lossy: bool) -> Value {
+    let detail = json!({ "collectionId": collection_id, "path": path, "sourceUrl": source_url, "smartLossy": smart_lossy });
     logged("collection:upload", detail, async move {
         let db = require()?;
         let source_url = read_source(&source_url)?;
@@ -144,7 +145,7 @@ pub async fn upload(collection_id: String, path: String, source_url: String) -> 
         let (optimized, thumb) = tauri::async_runtime::spawn_blocking(move || {
             pool.install(|| {
                 rayon::join(
-                    || compress::optimize(&bytes, &header, effort),
+                    || compress::optimize(&bytes, &header, effort, smart_lossy),
                     || (!header.animated).then(|| compress::thumbnail(&bytes, header.kind)).transpose(),
                 )
             })
@@ -202,6 +203,7 @@ pub async fn upload(collection_id: String, path: String, source_url: String) -> 
             "originalSize": original_size,
             "storedSize": optimized.bytes.len(),
             "rewritten": optimized.rewritten,
+            "lossy": optimized.lossy,
             "animated": header.animated,
             "thumbSize": thumb.as_ref().map(Vec::len),
             "compression": optimized.note,

@@ -6,7 +6,7 @@ manages them.
 | | | |
 |---|---|---|
 | `src/` | **the website** | Next.js 16 on Vercel. The newest images, the collection list, one collection, one image. Display only — it reads, and counts views |
-| `packages/app` | **the app** | Tauri 2: a Rust backend with a React window. Names and edits collections, uploads (with lossless compression), moves and deletes images; caches what it reads; logs what it writes |
+| `packages/app` | **the app** | Tauri 2: a Rust backend with a React window. Names and edits collections, uploads (lossless compression, or optional smart lossy), moves and deletes images; caches what it reads; logs what it writes |
 | `packages/common` | what both compile | The row types, the website's addresses, the bucket's paths — reached as `@common/*` |
 | `db/` | the schema | Two tables on Neon, applied by `scripts/migrate.mts` |
 
@@ -41,6 +41,15 @@ uploaded with, compressed **losslessly**:
 Every rewrite is decoded and **compared with the original pixel for pixel**; it is kept only
 if the pixels match and the file is smaller, so the worst case is the file you uploaded. JPEG
 EXIF is kept only when it carries an orientation; ICC profiles are always kept.
+
+**Smart lossy** is an opt-in checkbox beside Upload (remembered on the machine). It re-encodes
+in the same format — mozjpeg JPEG (the source's chroma layout and RGB/grey ICC profile kept,
+EXIF orientation drawn into the pixels), lossy WebP (sharp YUV), or a 256-colour dithered PNG —
+and scores each candidate against the upload with SSIM (8×8 windows on Y, Cb, Cr, alpha). For
+JPEG and WebP the quality is binary-searched in 60–95 for the lowest that keeps a weighted mean
+≥ 0.985 *and* the worst 1% of luma windows ≥ 0.90. The result is stored only if it is at least
+10% smaller than the lossless one; otherwise the lossless rules above apply. GIFs, animated
+images, colour-managed PNGs, WebPs with metadata and anything over 50MP stay lossless.
 
 The thumbnail is the one lossy step: the shorter side scaled to 360px, inside a 1024×768 cap
 (the cap wins for panoramas and tall strips; small images are not enlarged), in the image's own
@@ -97,7 +106,7 @@ running `app:code` again.
 
 | | |
 |---|---|
-| `src-tauri/src/compress.rs`, `jpeg.rs` | the lossless pass and the thumbnails |
+| `src-tauri/src/compress.rs`, `jpeg.rs`, `lossy.rs` | the lossless pass, smart lossy and the thumbnails |
 | `src-tauri/src/collections.rs` | every write: create, edit, delete, upload, move, remove |
 | `src-tauri/src/data.rs` | every SQL statement the app sends |
 | `src-tauri/src/store.rs` | R2, over SigV4-signed HTTP |

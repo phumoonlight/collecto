@@ -10,6 +10,25 @@ const ROW_LABEL = 'w-28 shrink-0'
 /** What happened to one file once Upload was pressed. */
 type Landed = { name: string; ok: boolean; message: string }
 
+const SMART_LOSSY_KEY = 'collecto.smartLossy'
+
+/** The last batch's choice, remembered on this machine; storage may be unavailable. */
+function readSmartLossy(): boolean {
+  try {
+    return localStorage.getItem(SMART_LOSSY_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeSmartLossy(on: boolean) {
+  try {
+    localStorage.setItem(SMART_LOSSY_KEY, on ? '1' : '0')
+  } catch {
+    // Only a convenience: the box still works, it just won't be remembered.
+  }
+}
+
 /** Every http(s) link in what was pasted, one per line or separated by spaces. */
 function linksIn(text: string): string[] {
   return [...new Set(text.split(/\s+/).filter((part) => /^https?:\/\/\S+$/i.test(part)))]
@@ -30,6 +49,11 @@ export function useStaging(collectionId: string, onUploaded: () => void) {
   const [landed, setLanded] = useState<Landed[]>([])
   const [source, setSource] = useState('')
   const [working, setWorking] = useState<string | null>(null)
+  const [smartLossy, setSmartLossyState] = useState(readSmartLossy)
+  const setSmartLossy = useCallback((on: boolean) => {
+    setSmartLossyState(on)
+    writeSmartLossy(on)
+  }, [])
 
   /** Sorts what a picker, a drop or a link produced into "can be uploaded" and "why not" —
    *  a duplicate names the shelf it is already on. */
@@ -92,6 +116,7 @@ export function useStaging(collectionId: string, onUploaded: () => void) {
         collectionId,
         path: file.path,
         sourceUrl: source.trim(),
+        smartLossy,
       })
       results.push(
         result.ok
@@ -100,7 +125,9 @@ export function useStaging(collectionId: string, onUploaded: () => void) {
               ok: true,
               message: `added as #${result.postId} — ${
                 result.rewritten
-                  ? `${bytes(result.originalSize)} → ${bytes(result.storedSize)}, lossless`
+                  ? `${bytes(result.originalSize)} → ${bytes(result.storedSize)}, ${
+                      result.lossy ? 'smart lossy' : 'lossless'
+                    }`
                   : `${bytes(result.storedSize)}, stored as uploaded`
               }`,
             }
@@ -121,6 +148,8 @@ export function useStaging(collectionId: string, onUploaded: () => void) {
     landed,
     source,
     setSource,
+    smartLossy,
+    setSmartLossy,
     working,
     stage,
     stageLinks,
@@ -141,7 +170,7 @@ export function StagingBox({
   name: string
   dragging: boolean
 }) {
-  const { staged, setStaged, rejected, landed, source, setSource, working } = staging
+  const { staged, setStaged, rejected, landed, source, setSource, smartLossy, working } = staging
   const [links, setLinks] = useState('')
 
   return (
@@ -161,7 +190,7 @@ export function StagingBox({
         </button>
         <span className="text-xs text-muted">
           or drop them anywhere on the window — JPG, PNG, GIF or WebP, kept in their own format and
-          compressed losslessly
+          compressed {smartLossy ? 'smart lossy where it can be' : 'losslessly'}
         </span>
       </div>
 
@@ -262,7 +291,7 @@ export function StagingBox({
               </li>
             ))}
           </ul>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void staging.upload()}
@@ -279,6 +308,18 @@ export function StagingBox({
             >
               <span aria-hidden>🧹</span> Clear
             </button>
+            <label
+              className="ml-auto flex items-center gap-1.5 text-xs text-muted"
+              title="Re-encodes in the same format at the lowest quality that still measures as the same picture (SSIM), and keeps it only if it is at least 10% smaller than the lossless result. GIFs and animated images stay as they are."
+            >
+              <input
+                type="checkbox"
+                checked={smartLossy}
+                disabled={working !== null}
+                onChange={(event) => staging.setSmartLossy(event.target.checked)}
+              />
+              Smart lossy — smaller, no visible difference
+            </label>
           </div>
         </>
       )}

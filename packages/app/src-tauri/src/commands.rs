@@ -190,13 +190,16 @@ pub struct UploadRequest {
     collection_id: String,
     path: String,
     source_url: String,
+    /// The batch's "Smart lossy" box; an older window that does not send it gets lossless.
+    #[serde(default)]
+    smart_lossy: bool,
 }
 
 #[tauri::command]
 pub async fn upload_to_collection(request: UploadRequest) -> Value {
     let source: String = request.source_url.trim().chars().take(2000).collect();
     match collection_id(request.collection_id) {
-        Ok(id) => Box::pin(collections::upload(id, request.path, source)).await,
+        Ok(id) => Box::pin(collections::upload(id, request.path, source, request.smart_lossy)).await,
         Err(refused) => refused,
     }
 }

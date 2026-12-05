@@ -18,6 +18,7 @@ mod data;
 mod db;
 mod image_cache;
 mod jpeg;
+mod lossy;
 mod names;
 mod paths;
 mod prefs;

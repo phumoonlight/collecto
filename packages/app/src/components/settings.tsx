@@ -120,7 +120,9 @@ export function Settings({ status, onChanged }: { status: AppStatus; onChanged: 
             libwebp&rsquo;s maximum effort. Each result is checked pixel for pixel against the
             original and kept only if it matches and is smaller. GIFs and lossy WebPs are stored as
             uploaded. Animated images (GIF, APNG, WebP) get no thumbnail: they are shown as
-            uploaded, moving, everywhere.
+            uploaded, moving, everywhere. The <em>Smart lossy</em> box beside Upload trades that
+            exactness for size per batch: a re-encode that measures as the same picture (SSIM),
+            kept only when it is at least 10% smaller.
           </p>
         </div>
 

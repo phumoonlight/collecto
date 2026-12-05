@@ -101,6 +101,14 @@ their original format (jpg/png/gif/webp; AVIF is not accepted). The stored image
 *lossless* rewrite — mozjpeg coefficient transcode (libjpeg errors become Rust panics caught by
 `catch_unwind`), oxipng, or max-effort lossless WebP — decoded and compared pixel-for-pixel with
 the upload, kept only if identical and smaller; otherwise the upload is stored byte-for-byte.
+**Smart lossy** (app 0.6.0, `lossy.rs`, a per-batch checkbox sent as `smartLossy`, remembered in
+the window's localStorage) runs beside that: same format, quality binary-searched (JPEG/WebP
+60–95) or a dithered 256-colour PNG, each candidate scored by SSIM against the upload as drawn
+(`MEAN_MIN` 0.985 weighted Y/Cb/Cr/alpha, `LOW_MIN` 0.90 on luma's worst 1%), and stored only
+if ≥ `LOSSY_GAIN` (10%) smaller than the lossless result. JPEG keeps the source's chroma
+layout and an RGB/grey ICC profile, draws EXIF orientation into the pixels; GIF, animated,
+colour-managed PNG, WebP with metadata, and > 50MP refuse it. No column records it — the log
+line does. `file_name` stays the md5 of the *uploaded* bytes.
 GIF and lossy/animated WebP are stored as uploaded. Uploads under 360px on either side are refused (`compress::check_limits`, at staging and
 upload). Thumbnails (`compress::thumb_size`: shorter side 360px, capped at 1024×768, never enlarged;
 720×360-bounded before app 0.4.0, which is why the website's tiles stay ≤2:1) are the

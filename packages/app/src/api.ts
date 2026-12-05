@@ -66,7 +66,9 @@ export type UploadResult =
       originalSize: number
       storedSize: number
       rewritten: boolean
-      /** One line: what the lossless pass tried and kept. */
+      /** The stored file is a smart lossy encode, not a pixel-identical one. */
+      lossy: boolean
+      /** One line: what the compression tried and kept. */
       compression: string
     }
   | { ok: false; error: string }
@@ -114,7 +116,12 @@ export const api = {
   deleteCollection: (id: string) => invoke<Outcome>('delete_collection', { id }),
   listCollectionPosts: (query: { collectionId: string; after?: number; perPage?: number }) =>
     invoke<CollectionPostPage>('list_collection_posts', { query }),
-  uploadToCollection: (request: { collectionId: string; path: string; sourceUrl: string }) =>
+  uploadToCollection: (request: {
+    collectionId: string
+    path: string
+    sourceUrl: string
+    smartLossy: boolean
+  }) =>
     invoke<UploadResult>('upload_to_collection', { request }),
   saveCollectionPost: (request: { id: number; sourceUrl: string }) =>
     invoke<Outcome>('save_collection_post', { request }),

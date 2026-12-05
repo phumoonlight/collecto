@@ -16,7 +16,12 @@
 //! else — an encoder error, a mismatch, a file that came out bigger — stores the upload
 //! byte-for-byte. The worst case is the file you gave it.
 //!
-//! The thumbnail is the one lossy step, since a thumbnail is a smaller picture by
+//! **Smart lossy** is the exception, asked for per batch: `lossy.rs` tries a lossy encode in
+//! the same format that measures as the same picture (SSIM), and it is stored instead when it
+//! is at least `LOSSY_GAIN` smaller than the lossless result. Otherwise the lossless rules
+//! above stand.
+//!
+//! The thumbnail is otherwise the one lossy step, since a thumbnail is a smaller picture by
 //! definition: the shorter side brought to 360px, the box capped at 1024×768
 //! (`thumb_size`), in the original's format. **An animated
 //! image has none** (`Header::animated`): a still cut from it would stop it moving, so every
@@ -29,7 +34,7 @@ use fast_image_resize as fr;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
-use crate::jpeg;
+use crate::{jpeg, lossy};
 
 pub const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 100_000_000;
@@ -354,6 +359,8 @@ pub struct Optimized {
     pub bytes: Vec<u8>,
     /// Whether `bytes` is a rewrite rather than the upload itself.
     pub rewritten: bool,
+    /// Whether that rewrite is smart lossy rather than pixel-identical.
+    pub lossy: bool,
     /// One line for the log: what was tried and what was kept.
     pub note: String,
 }
@@ -366,8 +373,12 @@ fn kb(size: usize) -> String {
     }
 }
 
-/// The stored image: the smallest verified lossless form of the upload, or the upload.
-pub fn optimize(bytes: &[u8], header: &Header, effort: Effort) -> Optimized {
+/// A smart lossy result is kept only when it beats the lossless one by this much — a few
+/// percent is not worth giving up an exact copy for.
+pub const LOSSY_GAIN: f64 = 0.10;
+
+/// The smallest verified lossless form of the upload, or the upload.
+fn lossless(bytes: &[u8], header: &Header, effort: Effort) -> Optimized {
     let attempt = match header.kind {
         Kind::Jpeg => jpeg::optimize(bytes, header.orientation != Orientation::NoTransforms),
         Kind::Png => optimize_png(bytes, header, effort),
@@ -376,12 +387,12 @@ pub fn optimize(bytes: &[u8], header: &Header, effort: Effort) -> Optimized {
     }
     .and_then(|candidate| verify(bytes, &candidate, header.kind).map(|_| candidate));
 
-    let kept = |note: String| Optimized { bytes: bytes.to_vec(), rewritten: false, note };
+    let kept = |note: String| Optimized { bytes: bytes.to_vec(), rewritten: false, lossy: false, note };
     match attempt {
         Ok(candidate) if candidate.len() < bytes.len() => {
             let saved = 100.0 * (bytes.len() - candidate.len()) as f64 / bytes.len() as f64;
             let note = format!("{} → {} (−{saved:.1}%), lossless", kb(bytes.len()), kb(candidate.len()));
-            Optimized { bytes: candidate, rewritten: true, note }
+            Optimized { bytes: candidate, rewritten: true, lossy: false, note }
         }
         Ok(candidate) => kept(format!(
             "kept as uploaded ({}): the lossless rewrite was not smaller ({})",
@@ -389,6 +400,37 @@ pub fn optimize(bytes: &[u8], header: &Header, effort: Effort) -> Optimized {
             kb(candidate.len())
         )),
         Err(reason) => kept(format!("kept as uploaded ({}): {reason}", kb(bytes.len()))),
+    }
+}
+
+/// The stored image. Lossless always; with `smart_lossy`, a lossy encode is tried beside it
+/// (both on the encode pool) and wins only by `LOSSY_GAIN`.
+pub fn optimize(bytes: &[u8], header: &Header, effort: Effort, smart_lossy: bool) -> Optimized {
+    if !smart_lossy {
+        return lossless(bytes, header, effort);
+    }
+    let (exact, lossy) = rayon::join(|| lossless(bytes, header, effort), || lossy::smart(bytes, header, effort));
+    match lossy {
+        Ok(lossy) if (lossy.bytes.len() as f64) < exact.bytes.len() as f64 * (1.0 - LOSSY_GAIN) => {
+            let saved = 100.0 * (bytes.len() - lossy.bytes.len()) as f64 / bytes.len() as f64;
+            let note = format!(
+                "{} → {} (−{saved:.1}%), smart lossy: {}",
+                kb(bytes.len()),
+                kb(lossy.bytes.len()),
+                lossy.label
+            );
+            Optimized { bytes: lossy.bytes, rewritten: true, lossy: true, note }
+        }
+        Ok(lossy) => Optimized {
+            note: format!(
+                "{}; smart lossy saved too little ({}, {})",
+                exact.note,
+                kb(lossy.bytes.len()),
+                lossy.label
+            ),
+            ..exact
+        },
+        Err(reason) => Optimized { note: format!("{}; smart lossy: {reason}", exact.note), ..exact },
     }
 }
 
@@ -510,7 +552,7 @@ mod tests {
             .encode_image(&sample(640, 480))
             .unwrap();
         let header = read_header(&original).unwrap();
-        let result = optimize(&original, &header, effort());
+        let result = optimize(&original, &header, effort(), false);
         assert!(result.rewritten, "{}", result.note);
         assert!(result.bytes.len() < original.len());
         verify(&original, &result.bytes, Kind::Jpeg).unwrap();
@@ -525,7 +567,7 @@ mod tests {
             .unwrap();
         original.truncate(original.len() / 2);
         let header = read_header(&original).unwrap();
-        let result = optimize(&original, &header, effort());
+        let result = optimize(&original, &header, effort(), false);
         assert!(!result.rewritten);
         assert_eq!(result.bytes, original);
     }
@@ -543,7 +585,7 @@ mod tests {
         .write_image(rgba.as_raw(), 300, 200, image::ExtendedColorType::Rgba8)
         .unwrap();
         let header = read_header(&original).unwrap();
-        let result = optimize(&original, &header, effort());
+        let result = optimize(&original, &header, effort(), false);
         assert!(result.rewritten, "{}", result.note);
         verify(&original, &result.bytes, Kind::Png).unwrap();
     }
@@ -565,7 +607,7 @@ mod tests {
         assert!(interlaced(&original));
 
         let header = read_header(&original).unwrap();
-        let result = optimize(&original, &header, effort());
+        let result = optimize(&original, &header, effort(), false);
         assert!(result.rewritten, "{}", result.note);
         assert!(!interlaced(&result.bytes));
         verify(&original, &result.bytes, Kind::Png).unwrap();
@@ -589,13 +631,13 @@ mod tests {
         let lossless = webp::Encoder::from_image(&image).unwrap().encode_simple(true, 0.0).unwrap().to_vec();
         assert_eq!(plain_lossless_webp(&lossless), Some(true));
         let header = read_header(&lossless).unwrap();
-        let result = optimize(&lossless, &header, effort());
+        let result = optimize(&lossless, &header, effort(), false);
         verify(&lossless, &result.bytes, Kind::WebP).unwrap();
 
         let lossy = encode_webp(&image, 80.0).unwrap();
         assert_eq!(plain_lossless_webp(&lossy), Some(false));
         let header = read_header(&lossy).unwrap();
-        assert!(!optimize(&lossy, &header, effort()).rewritten);
+        assert!(!optimize(&lossy, &header, effort(), false).rewritten);
     }
 
     #[test]
