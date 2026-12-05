@@ -49,7 +49,7 @@ and scores each candidate against the upload with SSIM (8×8 windows on Y, Cb, C
 JPEG and WebP the quality is binary-searched in 60–95 for the lowest that keeps a weighted mean
 ≥ 0.985 *and* the worst 1% of luma windows ≥ 0.90. The result is stored only if it is at least
 10% smaller than the lossless one; otherwise the lossless rules above apply. GIFs, animated
-images, colour-managed PNGs, WebPs with metadata and anything over 50MP stay lossless.
+images, CMYK JPEGs, colour-managed PNGs, WebPs with metadata and anything over 50MP stay lossless.
 
 The thumbnail is the one lossy step: the shorter side scaled to 360px, inside a 1024×768 cap
 (the cap wins for panoramas and tall strips; small images are not enlarged), in the image's own

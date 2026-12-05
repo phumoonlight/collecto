@@ -107,7 +107,7 @@ and never remembered) runs beside that: same format, quality binary-searched (JP
 (`MEAN_MIN` 0.985 weighted Y/Cb/Cr/alpha, `LOW_MIN` 0.90 on luma's worst 1%), and stored only
 if ≥ `LOSSY_GAIN` (10%) smaller than the lossless result. JPEG keeps the source's chroma
 layout and an RGB/grey ICC profile, draws EXIF orientation into the pixels; GIF, animated,
-colour-managed PNG, WebP with metadata, and > 50MP refuse it. No column records it — the log
+colour-managed PNG, CMYK JPEG, WebP with metadata, and > 50MP refuse it. No column records it — the log
 line does. `file_name` stays the md5 of the *uploaded* bytes.
 GIF and lossy/animated WebP are stored as uploaded. Uploads under 360px on either side are refused (`compress::check_limits`, at staging and
 upload). Thumbnails (`compress::thumb_size`: shorter side 360px, capped at 1024×768, never enlarged;

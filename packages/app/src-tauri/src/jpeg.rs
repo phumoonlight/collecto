@@ -134,9 +134,10 @@ unsafe fn transcode(input: &[u8], keep_exif: bool) -> Vec<u8> {
 /// How a fresh encode is laid out, beyond its quality.
 #[derive(Default)]
 pub struct EncodeOptions<'a> {
-    /// Chroma at full resolution (4:4:4) rather than halved both ways (4:2:0). A JPEG that was
-    /// 4:4:4 keeps it: halving the colour of red-on-white line art is visible at any quality.
-    pub full_chroma: bool,
+    /// The luma component's sampling factors (h, v) over chroma at 1×1 — (1, 1) is 4:4:4,
+    /// (2, 1) 4:2:2, (2, 2) 4:2:0. `None` is mozjpeg's default, 4:2:0. A source keeps its own:
+    /// halving the colour of red-on-white line art that was 4:4:4 is visible at any quality.
+    pub luma_sampling: Option<(u8, u8)>,
     /// APP2 `ICC_PROFILE` payloads to write back, in order — the colour the pixels mean.
     pub icc: &'a [Vec<u8>],
 }
@@ -159,10 +160,10 @@ unsafe fn compress(pixels: &[u8], width: u32, height: u32, components: u8, quali
     // Huffman tables and a scan search. Progressive is asked for explicitly all the same.
     jpeg_set_defaults(&mut dst.0);
     jpeg_set_quality(&mut dst.0, quality as c_int, 1);
-    if options.full_chroma && components == 3 {
+    if let (Some((h, v)), 3) = (options.luma_sampling, components) {
         let luma = &mut *dst.0.comp_info;
-        luma.h_samp_factor = 1;
-        luma.v_samp_factor = 1;
+        luma.h_samp_factor = h as c_int;
+        luma.v_samp_factor = v as c_int;
     }
     jpeg_simple_progression(&mut dst.0);
 
@@ -216,10 +217,13 @@ pub fn encode(pixels: &[u8], width: u32, height: u32, components: u8, quality: u
     caught(panic::catch_unwind(AssertUnwindSafe(|| unsafe { compress(pixels, width, height, components, quality, options) })))
 }
 
-/// What a JPEG's header says about re-encoding it: whether its chroma is full resolution, and
+/// What a JPEG's header says about re-encoding it: its component count, its chroma layout, and
 /// its ICC profile's APP2 payloads. Read by walking the markers up to the first scan.
 pub struct Layout {
-    pub full_chroma: bool,
+    /// 1 grey, 3 YCbCr/RGB, 4 CMYK/YCCK.
+    pub components: u8,
+    /// The luma factors when the layout is one mozjpeg can repeat (chroma 1×1, luma ≤ 2×2).
+    pub luma_sampling: Option<(u8, u8)>,
     pub icc: Vec<Vec<u8>>,
 }
 
@@ -229,7 +233,7 @@ pub fn layout(bytes: &[u8]) -> Option<Layout> {
     }
     let mut at = 2;
     let mut icc = Vec::new();
-    let mut full_chroma = None;
+    let mut frame = None;
     loop {
         // Fill bytes may pad between markers.
         while *bytes.get(at)? == 0xFF && *bytes.get(at + 1)? == 0xFF {
@@ -245,13 +249,19 @@ pub fn layout(bytes: &[u8]) -> Option<Layout> {
         let length = u16::from_be_bytes([*bytes.get(at + 2)?, *bytes.get(at + 3)?]) as usize;
         let data = bytes.get(at + 4..at + 2 + length)?;
         match marker {
-            0xE2 if data.starts_with(b"ICC_PROFILE ") => icc.push(data.to_vec()),
+            0xE2 if data.starts_with(b"ICC_PROFILE\0") => icc.push(data.to_vec()),
             // SOF0–SOF15 bar DHT (C4), JPG (C8) and DAC (CC): precision, height, width,
             // component count, then 3 bytes per component, the second holding h<<4 | v.
             0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => {
-                let count = *data.get(5)? as usize;
-                let factors: Vec<u8> = (0..count).map(|i| data.get(6 + i * 3 + 1).copied()).collect::<Option<_>>()?;
-                full_chroma = Some(factors.iter().all(|&f| f == factors[0]));
+                let count = *data.get(5)?;
+                let factors: Vec<(u8, u8)> = (0..count as usize)
+                    .map(|i| data.get(6 + i * 3 + 1).map(|&f| (f >> 4, f & 0x0F)))
+                    .collect::<Option<_>>()?;
+                let luma = match factors.as_slice() {
+                    [(h, v), (1, 1), (1, 1)] if (1..=2).contains(h) && (1..=2).contains(v) => Some((*h, *v)),
+                    _ => None,
+                };
+                frame = Some((count, luma));
             }
             _ => {}
         }
@@ -260,7 +270,8 @@ pub fn layout(bytes: &[u8]) -> Option<Layout> {
     // Chunks carry their sequence number at byte 12; libjpeg writes them in order, but a
     // file is free not to.
     icc.sort_by_key(|chunk| chunk.get(12).copied().unwrap_or(0));
-    Some(Layout { full_chroma: full_chroma?, icc })
+    let (components, luma_sampling) = frame?;
+    Some(Layout { components, luma_sampling, icc })
 }
 
 #[cfg(test)]
@@ -285,17 +296,19 @@ mod tests {
     #[test]
     fn layout_reads_the_chroma_and_the_profile() {
         let pixels = vec![128u8; 64 * 64 * 3];
-        let icc = vec![b"ICC_PROFILE fake".to_vec()];
-        let halved = encode(&pixels, 64, 64, 3, 80, &EncodeOptions { full_chroma: false, icc: &icc }).unwrap();
+        let icc = vec![b"ICC_PROFILE\0\x01\x01fake".to_vec()];
+        let halved = encode(&pixels, 64, 64, 3, 80, &EncodeOptions { luma_sampling: None, icc: &icc }).unwrap();
         let read = layout(&halved).unwrap();
-        assert!(!read.full_chroma);
+        assert_eq!((read.components, read.luma_sampling), (3, Some((2, 2))));
         assert_eq!(read.icc, icc);
-        let full = encode(&pixels, 64, 64, 3, 80, &EncodeOptions { full_chroma: true, icc: &[] }).unwrap();
-        let read = layout(&full).unwrap();
-        assert!(read.full_chroma);
-        assert!(read.icc.is_empty());
+        for sampling in [(1, 1), (2, 1)] {
+            let options = EncodeOptions { luma_sampling: Some(sampling), icc: &[] };
+            let read = layout(&encode(&pixels, 64, 64, 3, 80, &options).unwrap()).unwrap();
+            assert_eq!(read.luma_sampling, Some(sampling));
+            assert!(read.icc.is_empty());
+        }
         let grey = encode(&pixels[..64 * 64], 64, 64, 1, 80, &EncodeOptions::default()).unwrap();
-        assert!(layout(&grey).unwrap().full_chroma);
+        assert_eq!(layout(&grey).unwrap().components, 1);
         assert!(layout(b"nope").is_none());
     }
 }

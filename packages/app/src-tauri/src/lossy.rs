@@ -42,7 +42,7 @@ const QUALITY_MIN: u8 = 60;
 const QUALITY_MAX: u8 = 95;
 
 /// How close a candidate came: the weighted mean over every plane, and luma's worst 1%.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Score {
     pub mean: f64,
     pub low: f64,
@@ -190,8 +190,9 @@ fn search(
     let (mut lo, mut hi) = (QUALITY_MIN, QUALITY_MAX - 1);
     while lo <= hi {
         let mid = lo + (hi - lo) / 2;
-        let (bytes, score) = attempt(mid)?;
-        if score.passes() {
+        // An encode that fails at one quality counts as not passing; the best so far stands.
+        let (bytes, score) = attempt(mid).unwrap_or_default();
+        if !bytes.is_empty() && score.passes() {
             if bytes.len() < best.1.len() {
                 best = (mid, bytes, score);
             }
@@ -214,6 +215,12 @@ fn icc_space(chunks: &[Vec<u8>]) -> Option<[u8; 4]> {
 
 fn smart_jpeg(bytes: &[u8], reference: &DynamicImage) -> Result<Lossy, String> {
     let layout = jpeg::layout(bytes).ok_or("the JPEG's markers could not be read")?;
+    // A CMYK/YCCK JPEG is drawn through conversions (Adobe inversion, a CMYK profile) that a
+    // browser and our decoder need not agree on, so its RGB re-encode might not be the
+    // picture the site showed.
+    if layout.components == 4 {
+        return Err("a CMYK JPEG is kept lossless".into());
+    }
     let grey = !reference.color().has_color();
     // The pixels are re-encoded as RGB or grey, so a profile for anything else (CMYK, Lab)
     // would be read against the wrong numbers.
@@ -231,7 +238,7 @@ fn smart_jpeg(bytes: &[u8], reference: &DynamicImage) -> Result<Lossy, String> {
         (reference.to_rgb8().into_raw(), 3)
     };
     let (w, h) = (reference.width(), reference.height());
-    let options = jpeg::EncodeOptions { full_chroma: layout.full_chroma, icc: &layout.icc };
+    let options = jpeg::EncodeOptions { luma_sampling: layout.luma_sampling, icc: &layout.icc };
     let (quality, bytes, score) = search(reference, Kind::Jpeg, |q| jpeg::encode(&pixels, w, h, components, q, &options))?;
     Ok(Lossy { bytes, label: label(format!("JPEG q {quality}"), score) })
 }
@@ -287,8 +294,12 @@ fn png_colour_managed(bytes: &[u8]) -> bool {
 /// 256 colours by NeuQuant, mapped with Floyd–Steinberg error diffusion so a gradient becomes
 /// fine noise rather than bands — noise the score then sees, so only pictures that truly
 /// survive it pass.
+///
+/// NeuQuant seeds its darkest neurons partly transparent, so an opaque picture could map a
+/// black to a see-through entry: for one, alpha is pinned at 255 and carries no error.
 fn quantize(rgba: &image::RgbaImage) -> image::RgbaImage {
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+    let opaque = rgba.pixels().all(|p| p.0[3] == 255);
     let quant = color_quant::NeuQuant::new(10, 256, rgba.as_raw());
     let mut out = rgba.clone();
     let mut this_row = vec![[0f32; 4]; w + 2];
@@ -300,7 +311,10 @@ fn quantize(rgba: &image::RgbaImage) -> image::RgbaImage {
             for c in 0..4 {
                 want[c] = (pixel[c] as f32 + this_row[x + 1][c]).round().clamp(0.0, 255.0) as u8;
             }
-            let got = quant.lookup(quant.index_of(&want)).unwrap_or(want);
+            let mut got = quant.lookup(quant.index_of(&want)).unwrap_or(want);
+            if opaque {
+                got[3] = 255;
+            }
             out.put_pixel(x as u32, y as u32, image::Rgba(got));
             for c in 0..4 {
                 let error = want[c] as f32 - got[c] as f32;
@@ -329,8 +343,8 @@ fn smart_png(bytes: &[u8], reference: &DynamicImage, effort: Effort) -> Result<L
     if few {
         return Err("it already has 256 colours or fewer — the lossless palette is exact".into());
     }
+    let opaque = rgba.pixels().all(|p| p.0[3] == 255);
     let quantized = quantize(&rgba);
-    let opaque = quantized.pixels().all(|p| p.0[3] == 255);
     let image = if opaque {
         DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(quantized).to_rgb8())
     } else {
